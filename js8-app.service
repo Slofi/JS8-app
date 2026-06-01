@@ -1,0 +1,16 @@
+[Unit]
+Description=JS8-app — JS8Call monitoring frontend
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Projects/js8-app
+ExecStartPre=/bin/bash -c "pactl list sinks short | grep -q sdr_loopback || pactl load-module module-null-sink sink_name=sdr_loopback sink_properties=device.description=JS8Call_Loopback"
+ExecStartPre=/bin/bash -c "pactl list modules | grep -q 'source=sdr_loopback.monitor' || pactl load-module module-loopback source=sdr_loopback.monitor"
+ExecStart=%h/Projects/js8-app/venv/bin/python app.py
+Restart=on-failure
+RestartSec=5
+Environment=JS8_APP_PORT=5500
+
+[Install]
+WantedBy=default.target

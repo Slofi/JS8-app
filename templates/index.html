@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JS8-app</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- ── Header ─────────────────────────────────────────────────────────── -->
+<header>
+  <div class="header-left">
+    <span class="app-name">JS8</span>
+    <span class="dot" id="conn-dot" title="JS8Call connection"></span>
+    <span class="status-label" id="conn-label">disconnected</span>
+  </div>
+  <div class="header-center">
+    <span class="freq-display" id="hdr-freq">— MHz</span>
+    <span class="status-label" id="hdr-band">—</span>
+  </div>
+  <div class="header-right">
+    <span class="badge" id="directed-badge" style="display:none" title="Directed messages">0</span>
+    <button class="burger-btn" onclick="toggleBurger()" title="Settings">☰</button>
+  </div>
+</header>
+
+<!-- ── Tabs ───────────────────────────────────────────────────────────── -->
+<div class="tabs">
+  <button class="tab-btn active" id="tab-feed-btn"     onclick="showTab('feed', this)">Feed</button>
+  <button class="tab-btn"        id="tab-stations-btn" onclick="showTab('stations', this)">Stations</button>
+  <button class="tab-btn"        id="tab-info-btn"     onclick="showTab('info', this)">Info</button>
+</div>
+
+<!-- ── Feed tab ───────────────────────────────────────────────────────── -->
+<div class="tab-pane active" id="pane-feed">
+  <div class="toolbar">
+    <span class="toolbar-label">Band</span>
+    <button class="band-btn" onclick="tuneBand('80m')" id="band-80m">80m</button>
+    <button class="band-btn" onclick="tuneBand('40m')" id="band-40m">40m</button>
+    <button class="band-btn" onclick="tuneBand('30m')" id="band-30m">30m</button>
+    <button class="band-btn" onclick="tuneBand('20m')" id="band-20m">20m</button>
+    <button class="band-btn" onclick="tuneBand('17m')" id="band-17m">17m</button>
+    <button class="band-btn" onclick="tuneBand('15m')" id="band-15m">15m</button>
+    <button class="band-btn" onclick="tuneBand('10m')" id="band-10m">10m</button>
+    <button class="filter-btn" id="filter-btn" onclick="toggleDirectedFilter()" title="Show directed messages only">Directed only</button>
+  </div>
+
+  <!-- column headers -->
+  <div style="display:grid;grid-template-columns:58px 80px 80px 1fr 50px 60px;gap:0;padding:4px 12px;border-bottom:1px solid var(--border);">
+    <span style="font-size:10px;color:var(--text-dim);font-weight:700;text-transform:uppercase;letter-spacing:.5px;">Time</span>
+    <span style="font-size:10px;color:var(--text-dim);font-weight:700;text-transform:uppercase;letter-spacing:.5px;">From</span>
+    <span style="font-size:10px;color:var(--text-dim);font-weight:700;text-transform:uppercase;letter-spacing:.5px;">To</span>
+    <span style="font-size:10px;color:var(--text-dim);font-weight:700;text-transform:uppercase;letter-spacing:.5px;">Message</span>
+    <span style="font-size:10px;color:var(--text-dim);font-weight:700;text-transform:uppercase;letter-spacing:.5px;text-align:right;">SNR</span>
+    <span style="font-size:10px;color:var(--text-dim);font-weight:700;text-transform:uppercase;letter-spacing:.5px;text-align:right;">kHz</span>
+  </div>
+
+  <div class="feed-wrap" id="feed-list">
+    <div class="empty-state" id="feed-empty">
+      <div class="empty-icon">📻</div>
+      <p>Waiting for JS8Call…</p>
+      <p style="margin-top:4px;font-size:11px;">Connect JS8Call and tune to a JS8 frequency.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ── Stations tab ───────────────────────────────────────────────────── -->
+<div class="tab-pane" id="pane-stations">
+  <div class="toolbar">
+    <span class="toolbar-label" id="stn-count-label">0 stations heard</span>
+    <button class="btn sm" style="margin-left:auto" onclick="clearAll()">Clear</button>
+  </div>
+  <div class="stations-wrap">
+    <table class="stations-table" id="stn-table">
+      <thead>
+        <tr>
+          <th>Callsign</th>
+          <th>SNR</th>
+          <th>Heard</th>
+          <th>Freq (kHz)</th>
+          <th>Grid</th>
+        </tr>
+      </thead>
+      <tbody id="stn-body">
+        <tr id="stn-empty-row">
+          <td colspan="5" style="text-align:center;padding:32px;color:var(--text-dim);">No stations heard yet</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ── Info tab ───────────────────────────────────────────────────────── -->
+<div class="tab-pane" id="pane-info">
+  <div class="info-wrap">
+
+    <div class="info-card">
+      <div class="info-card-title">Session Stats</div>
+      <div class="info-grid">
+        <div class="info-item">
+          <span class="lbl">Messages decoded</span>
+          <span class="val" id="stat-msgs">0</span>
+        </div>
+        <div class="info-item">
+          <span class="lbl">Directed to @ALLCALL</span>
+          <span class="val" id="stat-directed">0</span>
+        </div>
+        <div class="info-item">
+          <span class="lbl">Unique stations</span>
+          <span class="val" id="stat-stations">0</span>
+        </div>
+        <div class="info-item">
+          <span class="lbl">Current band</span>
+          <span class="val" id="stat-band">—</span>
+        </div>
+        <div class="info-item">
+          <span class="lbl">Dial frequency</span>
+          <span class="val" id="stat-freq">—</span>
+        </div>
+        <div class="info-item">
+          <span class="lbl">JS8Call speed</span>
+          <span class="val" id="stat-speed">—</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="info-card">
+      <div class="info-card-title">Standard JS8 Calling Frequencies</div>
+      <table class="freq-table">
+        <tr><td>80m</td><td>3.578 MHz</td><td>Night / regional ~500 km</td></tr>
+        <tr><td>40m</td><td>7.078 MHz</td><td>Night / dusk — continental</td></tr>
+        <tr><td>30m</td><td>10.130 MHz</td><td>Mixed — good all day</td></tr>
+        <tr><td>20m</td><td>14.078 MHz</td><td>Daytime — global DX · GhostNet primary</td></tr>
+        <tr><td>17m</td><td>18.104 MHz</td><td>Daytime DX</td></tr>
+        <tr><td>15m</td><td>21.078 MHz</td><td>Solar-dependent</td></tr>
+        <tr><td>10m</td><td>28.078 MHz</td><td>Solar-dependent / sporadic</td></tr>
+      </table>
+    </div>
+
+    <div class="info-card">
+      <div class="info-card-title">Propagation Guide</div>
+      <table class="freq-table">
+        <tr><td>☀️ Day</td><td colspan="2">20m · 17m · 15m · 10m</td></tr>
+        <tr><td>🌙 Night</td><td colspan="2">40m · 80m</td></tr>
+        <tr><td>🌅 Grey line</td><td colspan="2">Best DX window on all bands</td></tr>
+      </table>
+    </div>
+
+    <div class="info-card">
+      <div class="info-card-title">GhostNet</div>
+      <div style="color:var(--text-dim);font-size:12px;line-height:1.6;">
+        <p>GhostNet runs on JS8Call relay / store-and-forward.</p>
+        <p style="margin-top:6px;">Primary: <strong style="color:var(--accent)">20m — 14.078 MHz</strong></p>
+        <p>Secondary: <strong style="color:var(--accent)">40m — 7.078 MHz</strong></p>
+        <p style="margin-top:6px;">Messages hop between nodes automatically.<br>Receive-only — no TX licence needed to listen.</p>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ── Burger overlay ─────────────────────────────────────────────────── -->
+<div class="burger-overlay" id="burger-overlay" onclick="closeBurger()"></div>
+<div id="burger-panel">
+  <div class="burger-header">
+    <span>Settings</span>
+    <button class="burger-close" onclick="closeBurger()">✕</button>
+  </div>
+
+  <div class="burger-section">
+    <div class="burger-section-label">Display</div>
+    <div class="burger-row">
+      <label>Font size</label>
+      <div class="zoom-row">
+        <button class="zoom-btn" onclick="adjustZoom(-1)">−</button>
+        <span class="zoom-val" id="zoom-val">100%</span>
+        <button class="zoom-btn" onclick="adjustZoom(+1)">+</button>
+      </div>
+    </div>
+    <div class="burger-row">
+      <label>Accent colour</label>
+      <input type="color" id="accent-picker" value="#e8b04f"
+             onchange="setAccent(this.value)"
+             style="width:48px;height:28px;border:1px solid var(--border);border-radius:4px;background:var(--surface-2);cursor:pointer;">
+    </div>
+    <div class="burger-row">
+      <div class="toggle-wrap">
+        <label class="toggle">
+          <input type="checkbox" id="autoscroll-toggle" checked onchange="autoScroll=this.checked">
+          <span class="toggle-slider"></span>
+        </label>
+        <span class="toggle-lbl">Auto-scroll feed</span>
+      </div>
+    </div>
+    <div class="burger-row">
+      <div class="toggle-wrap">
+        <label class="toggle">
+          <input type="checkbox" id="notify-toggle" onchange="notifyDirected=this.checked">
+          <span class="toggle-slider"></span>
+        </label>
+        <span class="toggle-lbl">Highlight directed msgs</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="burger-section" style="margin-top:12px;">
+    <div class="burger-section-label">Actions</div>
+    <div class="burger-row">
+      <button class="btn danger" onclick="clearAll(); closeBurger()">Clear feed &amp; stations</button>
+    </div>
+  </div>
+
+  <div class="burger-section" style="margin-top:12px;">
+    <div class="burger-section-label">System</div>
+    <div class="burger-row">
+      <button class="btn" onclick="restartApp(); closeBurger()">Restart service</button>
+      <button class="btn danger" onclick="shutdownApp(); closeBurger()">Stop service</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+let messages    = [];
+let stations    = {};
+let connected   = false;
+let currentFreq = null;
+let currentBand = null;
+let directedOnly = false;
+let autoScroll  = true;
+let notifyDirected = true;
+let directedCount = 0;
+let zoomLevel   = 100;
+let bands       = {};
+
+const BAND_FREQS = {
+  '80m': 3578000, '40m': 7078000, '30m': 10130000,
+  '20m': 14078000, '17m': 18104000, '15m': 21078000, '10m': 28078000
+};
+
+// ── Init ────────────────────────────────────────────────────────────────────
+applyPrefs();
+connectSSE();
+
+fetch('/api/bands').then(r => r.json()).then(b => { bands = b; });
+
+// ── SSE ─────────────────────────────────────────────────────────────────────
+function connectSSE() {
+  const es = new EventSource('/stream');
+
+  es.addEventListener('init', e => {
+    const d = JSON.parse(e.data);
+    applyStatus(d.status);
+    messages = d.messages || [];
+    stations = d.stations || {};
+    renderFeed();
+    renderStations();
+  });
+
+  es.addEventListener('message', e => {
+    const msg = JSON.parse(e.data);
+    messages.push(msg);
+    if (messages.length > 500) messages.shift();
+    appendMessage(msg);
+    updateStationFromMsg(msg);
+    updateStats();
+    if (msg.directed) {
+      directedCount++;
+      updateDirectedBadge();
+    }
+  });
+
+  es.addEventListener('status', e => {
+    applyStatus(JSON.parse(e.data));
+  });
+
+  es.addEventListener('clear', () => {
+    messages = [];
+    stations = {};
+    directedCount = 0;
+    renderFeed();
+    renderStations();
+    updateStats();
+    updateDirectedBadge();
+  });
+
+  es.onerror = () => {
+    applyStatus({ connected: false });
+    setTimeout(connectSSE, 5000);
+    es.close();
+  };
+}
+
+// ── Status ───────────────────────────────────────────────────────────────────
+function applyStatus(s) {
+  connected = s.connected;
+  const dot = document.getElementById('conn-dot');
+  const lbl = document.getElementById('conn-label');
+  if (connected) {
+    dot.className = 'dot green';
+    lbl.textContent = 'connected';
+  } else {
+    dot.className = 'dot red';
+    lbl.textContent = 'disconnected';
+  }
+
+  if (s.dial_freq) {
+    currentFreq = s.dial_freq;
+    currentBand = s.band;
+    document.getElementById('hdr-freq').textContent = (s.dial_freq / 1e6).toFixed(3) + ' MHz';
+    document.getElementById('hdr-band').textContent = s.band || '—';
+    document.getElementById('stat-freq').textContent = (s.dial_freq / 1e6).toFixed(3) + ' MHz';
+    document.getElementById('stat-band').textContent = s.band || '—';
+    highlightBandBtn(s.band);
+  }
+  if (s.speed !== undefined && s.speed !== null) {
+    document.getElementById('stat-speed').textContent = s.speed;
+  }
+}
+
+function highlightBandBtn(band) {
+  document.querySelectorAll('.band-btn').forEach(b => b.classList.remove('active'));
+  if (band) {
+    const btn = document.getElementById('band-' + band);
+    if (btn) btn.classList.add('active');
+  }
+}
+
+// ── Feed rendering ────────────────────────────────────────────────────────
+function fmtTime(ts) {
+  const d = new Date(ts * 1000);
+  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function fmtFreq(hz) {
+  if (!hz) return '—';
+  return Math.round(hz / 1000) + '';
+}
+
+function renderFeed() {
+  const list = document.getElementById('feed-list');
+  const empty = document.getElementById('feed-empty');
+  const filtered = directedOnly ? messages.filter(m => m.directed) : messages;
+  if (filtered.length === 0) {
+    if (!document.getElementById('feed-empty')) {
+      list.innerHTML = '';
+      list.appendChild(makeEmptyState());
+    }
+    empty && (empty.style.display = '');
+    return;
+  }
+  empty && (empty.style.display = 'none');
+
+  list.innerHTML = '';
+  filtered.forEach(m => list.appendChild(makeMsgRow(m)));
+  if (autoScroll) list.scrollTop = list.scrollHeight;
+}
+
+function makeMsgRow(msg) {
+  const div = document.createElement('div');
+  div.className = 'msg-row' + (msg.directed ? ' directed' : '');
+  div.innerHTML =
+    `<span class="msg-time">${fmtTime(msg.ts)}</span>` +
+    `<span class="msg-from">${escHtml(msg.from || '—')}</span>` +
+    `<span class="msg-to">${escHtml(msg.to || '')}</span>` +
+    `<span class="msg-text">${escHtml(msg.text || '')}</span>` +
+    `<span class="msg-snr">${msg.snr !== null && msg.snr !== undefined ? msg.snr + ' dB' : '—'}</span>` +
+    `<span class="msg-freq">${fmtFreq(msg.freq)}</span>`;
+  return div;
+}
+
+function appendMessage(msg) {
+  const list = document.getElementById('feed-list');
+  const empty = document.getElementById('feed-empty');
+
+  if (directedOnly && !msg.directed) return;
+
+  if (empty) empty.style.display = 'none';
+
+  const row = makeMsgRow(msg);
+  row.classList.add('new-flash');
+  list.appendChild(row);
+
+  // cap DOM rows at 300
+  const rows = list.querySelectorAll('.msg-row');
+  if (rows.length > 300) rows[0].remove();
+
+  if (autoScroll) list.scrollTop = list.scrollHeight;
+  updateStats();
+}
+
+function makeEmptyState() {
+  const d = document.createElement('div');
+  d.className = 'empty-state';
+  d.id = 'feed-empty';
+  d.innerHTML = '<div class="empty-icon">📻</div><p>Waiting for JS8Call…</p><p style="margin-top:4px;font-size:11px;">Connect JS8Call and tune to a JS8 frequency.</p>';
+  return d;
+}
+
+// ── Stations ────────────────────────────────────────────────────────────────
+function updateStationFromMsg(msg) {
+  if (!msg.from) return;
+  stations[msg.from] = {
+    last_heard: msg.ts,
+    snr:  msg.snr,
+    freq: msg.freq,
+    grid: msg.grid || '',
+  };
+  renderStations();
+}
+
+function renderStations() {
+  const body = document.getElementById('stn-body');
+  const emptyRow = document.getElementById('stn-empty-row');
+  const sorted = Object.entries(stations).sort((a, b) => (b[1].last_heard || 0) - (a[1].last_heard || 0));
+  const count = document.getElementById('stn-count-label');
+  count.textContent = sorted.length + ' station' + (sorted.length !== 1 ? 's' : '') + ' heard';
+
+  if (sorted.length === 0) {
+    body.innerHTML = '<tr id="stn-empty-row"><td colspan="5" style="text-align:center;padding:32px;color:var(--text-dim);">No stations heard yet</td></tr>';
+    return;
+  }
+
+  body.innerHTML = '';
+  const now = Date.now() / 1000;
+  sorted.forEach(([call, info]) => {
+    const age = Math.round(now - (info.last_heard || now));
+    const ageStr = age < 60 ? age + 's' : Math.round(age / 60) + 'm';
+    const snrClass = info.snr >= 0 ? 'good' : info.snr >= -10 ? 'ok' : 'poor';
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td class="stn-call">${escHtml(call)}</td>` +
+      `<td class="stn-snr ${snrClass}">${info.snr !== null && info.snr !== undefined ? info.snr + ' dB' : '—'}</td>` +
+      `<td class="stn-age">${ageStr} ago</td>` +
+      `<td class="stn-freq">${fmtFreq(info.freq)}</td>` +
+      `<td class="stn-grid">${escHtml(info.grid || '—')}</td>`;
+    body.appendChild(tr);
+  });
+
+  // refresh station ages every 30s
+  clearTimeout(window._stnRefreshTimer);
+  window._stnRefreshTimer = setTimeout(renderStations, 30000);
+}
+
+// ── Stats ────────────────────────────────────────────────────────────────────
+function updateStats() {
+  document.getElementById('stat-msgs').textContent = messages.length;
+  document.getElementById('stat-directed').textContent = messages.filter(m => m.directed).length;
+  document.getElementById('stat-stations').textContent = Object.keys(stations).length;
+}
+
+function updateDirectedBadge() {
+  const badge = document.getElementById('directed-badge');
+  const count = messages.filter(m => m.directed).length;
+  if (count > 0) {
+    badge.textContent = count;
+    badge.style.display = '';
+  } else {
+    badge.style.display = 'none';
+  }
+}
+
+// ── Tuning ────────────────────────────────────────────────────────────────
+function tuneBand(band) {
+  const freq = BAND_FREQS[band];
+  if (!freq) return;
+  fetch('/api/tune', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ freq })
+  }).then(r => r.json()).then(d => {
+    if (d.ok) highlightBandBtn(band);
+  }).catch(() => {});
+}
+
+function toggleDirectedFilter() {
+  directedOnly = !directedOnly;
+  const btn = document.getElementById('filter-btn');
+  btn.classList.toggle('active', directedOnly);
+  renderFeed();
+}
+
+// ── Controls ──────────────────────────────────────────────────────────────
+function clearAll() {
+  fetch('/api/clear', { method: 'POST' })
+    .then(() => {
+      messages = [];
+      stations = {};
+      directedCount = 0;
+      renderFeed();
+      renderStations();
+      updateStats();
+      updateDirectedBadge();
+    });
+}
+
+function restartApp() {
+  fetch('/api/system/restart', { method: 'POST' }).catch(() => {});
+}
+
+function shutdownApp() {
+  fetch('/api/system/stop', { method: 'POST' }).catch(() => {});
+}
+
+// ── Tab switching ─────────────────────────────────────────────────────────
+function showTab(name, btn) {
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('pane-' + name).classList.add('active');
+  btn.classList.add('active');
+  if (name === 'stations') renderStations();
+  if (name === 'info') updateStats();
+}
+
+// ── Burger ────────────────────────────────────────────────────────────────
+function toggleBurger() {
+  document.getElementById('burger-panel').classList.toggle('open');
+  document.getElementById('burger-overlay').classList.toggle('open');
+}
+function closeBurger() {
+  document.getElementById('burger-panel').classList.remove('open');
+  document.getElementById('burger-overlay').classList.remove('open');
+}
+
+// ── Zoom ──────────────────────────────────────────────────────────────────
+function adjustZoom(delta) {
+  zoomLevel = Math.min(200, Math.max(70, zoomLevel + delta * 10));
+  document.getElementById('zoom-val').textContent = zoomLevel + '%';
+  document.documentElement.style.fontSize = (zoomLevel / 100) + 'em';
+  localStorage.setItem('js8_zoom', zoomLevel);
+}
+
+// ── Accent ────────────────────────────────────────────────────────────────
+function setAccent(hex) {
+  document.documentElement.style.setProperty('--accent', hex);
+  const r = parseInt(hex.slice(1,3), 16);
+  const g = parseInt(hex.slice(3,5), 16);
+  const b = parseInt(hex.slice(5,7), 16);
+  document.documentElement.style.setProperty('--accent-dim',   `rgba(${r},${g},${b},0.15)`);
+  document.documentElement.style.setProperty('--accent-faint', `rgba(${r},${g},${b},0.10)`);
+  document.documentElement.style.setProperty('--accent-mid',   `rgba(${r},${g},${b},0.30)`);
+  document.documentElement.style.setProperty('--accent-bg',    `rgba(${r},${g},${b},0.07)`);
+  document.documentElement.style.setProperty('--accent-muted', hex);
+  localStorage.setItem('js8_accent', hex);
+}
+
+// ── Prefs persist ─────────────────────────────────────────────────────────
+function applyPrefs() {
+  const accent = localStorage.getItem('js8_accent');
+  if (accent) {
+    setAccent(accent);
+    const picker = document.getElementById('accent-picker');
+    if (picker) picker.value = accent;
+  }
+  const zoom = parseInt(localStorage.getItem('js8_zoom') || '100');
+  zoomLevel = zoom;
+  document.getElementById('zoom-val').textContent = zoom + '%';
+  document.documentElement.style.fontSize = (zoom / 100) + 'em';
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+function escHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+</script>
+</body>
+</html>
