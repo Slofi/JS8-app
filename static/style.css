@@ -283,6 +283,10 @@ header {
 .msg-from   { color: var(--accent); font-weight: 700; font-size: 12px; }
 .msg-to     { color: var(--text-dim); font-size: 11px; }
 .msg-text   { color: var(--text); word-break: break-word; }
+.msg-type-tag { display: inline-block; font-size: 9px; font-weight: 700; letter-spacing: .4px;
+                border-radius: 3px; padding: 1px 4px; margin-right: 5px; vertical-align: middle; }
+.msg-type-tag.dir { background: var(--accent-dim); color: var(--accent); }
+.msg-type-tag.act { background: var(--surface-2);  color: var(--text-dim); }
 .msg-snr    { color: var(--text-dim); font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
 .msg-freq   { color: var(--text-dim); font-size: 10px; text-align: right; font-variant-numeric: tabular-nums; }
 

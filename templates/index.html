@@ -357,14 +357,25 @@ function renderFeed() {
   if (autoScroll) list.scrollTop = list.scrollHeight;
 }
 
+function stripCallPrefix(text, from) {
+  if (!text || !from) return text || '';
+  // JS8Call often puts "CALLSIGN: message" in text — strip it since from is its own column
+  const prefix = from + ': ';
+  return text.startsWith(prefix) ? text.slice(prefix.length).trim() : text;
+}
+
 function makeMsgRow(msg) {
   const div = document.createElement('div');
   div.className = 'msg-row' + (msg.directed ? ' directed' : '');
+  const typeTag = msg.directed
+    ? `<span class="msg-type-tag dir">DIR</span>`
+    : `<span class="msg-type-tag act">ACT</span>`;
+  const displayText = stripCallPrefix(msg.text || '', msg.from || '');
   div.innerHTML =
     `<span class="msg-time">${fmtTime(msg.ts)}</span>` +
     `<span class="msg-from">${escHtml(msg.from || '—')}</span>` +
     `<span class="msg-to">${escHtml(msg.to || '')}</span>` +
-    `<span class="msg-text">${escHtml(msg.text || '')}</span>` +
+    `<span class="msg-text">${typeTag}${escHtml(displayText)}</span>` +
     `<span class="msg-snr">${msg.snr !== null && msg.snr !== undefined ? msg.snr + ' dB' : '—'}</span>` +
     `<span class="msg-freq">${fmtFreq(msg.freq)}</span>`;
   return div;

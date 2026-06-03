@@ -1,6 +1,6 @@
 """
 JS8-app — JS8Call monitoring frontend.
-Receives WSJT-X UDP protocol datagrams from JS8Call (port 2237).
+Connects to JS8Call TCP JSON API (port 2237) and presents decoded HF traffic.
 Port: 5500
 """
 
@@ -9,7 +9,6 @@ import os
 import queue
 import re
 import socket
-import struct
 import subprocess
 import threading
 import time
@@ -18,69 +17,9 @@ from flask import Flask, Response, jsonify, render_template, request
 
 app = Flask(__name__)
 
-JS8CALL_UDP_PORT = int(os.environ.get('JS8CALL_PORT', 2237))
+JS8CALL_HOST = os.environ.get('JS8CALL_HOST', '127.0.0.1')
+JS8CALL_PORT = int(os.environ.get('JS8CALL_PORT', 2237))
 PORT = int(os.environ.get('JS8_APP_PORT', 5500))
-
-# ── WSJT-X UDP protocol parser ───────────────────────────────────────────────
-
-MAGIC = 0xADBCCBDA
-MSG_STATUS = 1
-MSG_DECODE = 2
-
-def _ru32(d, o): return struct.unpack_from('>I', d, o)[0], o + 4
-def _ri32(d, o): return struct.unpack_from('>i', d, o)[0], o + 4
-def _ru64(d, o): return struct.unpack_from('>Q', d, o)[0], o + 8
-def _rf32(d, o): return struct.unpack_from('>f', d, o)[0], o + 4
-def _rbool(d, o): return bool(d[o]), o + 1
-
-def _rba(d, o):
-    """QByteArray: uint32 length + UTF-8 bytes. 0xFFFFFFFF = null/empty."""
-    length, o = _ru32(d, o)
-    if length == 0xFFFFFFFF:
-        return '', o
-    s = d[o:o+length].decode('utf-8', errors='replace')
-    return s, o + length
-
-def _rqtime(d, o):
-    """QTime: uint32 ms since midnight → HHMMSS string."""
-    ms, o = _ru32(d, o)
-    h = ms // 3600000
-    m = (ms % 3600000) // 60000
-    s = (ms % 60000) // 1000
-    return f"{h:02d}{m:02d}{s:02d}", o
-
-def _parse_udp(data):
-    try:
-        o = 0
-        magic, o   = _ru32(data, o)
-        if magic != MAGIC:
-            return None
-        _schema, o = _ru32(data, o)
-        msg_type, o = _ru32(data, o)
-        station_id, o = _rba(data, o)
-
-        if msg_type == MSG_DECODE:
-            _is_new, o  = _rbool(data, o)
-            time_s, o   = _rqtime(data, o)
-            snr, o      = _ri32(data, o)
-            _dt, o      = _rf32(data, o)
-            delta_f, o  = _ru32(data, o)
-            mode, o     = _rba(data, o)
-            message, o  = _rba(data, o)
-            low_conf, o = _rbool(data, o)
-            off_air, o  = _rbool(data, o)
-            return {'raw': 'decode', 'id': station_id, 'time': time_s,
-                    'snr': snr, 'delta_f': delta_f, 'mode': mode,
-                    'message': message, 'off_air': off_air}
-
-        elif msg_type == MSG_STATUS:
-            dial_freq, o = _ru64(data, o)
-            mode, o      = _rba(data, o)
-            return {'raw': 'status', 'id': station_id,
-                    'dial_freq': dial_freq, 'mode': mode}
-
-    except Exception:
-        return None
 
 # ── JS8 message parser ───────────────────────────────────────────────────────
 
@@ -139,86 +78,164 @@ def _broadcast(event_type, data):
             except Exception: dead.append(q)
         for q in dead: _sse_clients.remove(q)
 
-# ── UDP listener ─────────────────────────────────────────────────────────────
+# ── JS8Call TCP JSON handler ─────────────────────────────────────────────────
+# Data is in msg['params'], not msg['value']
 
-_last_rx = 0  # timestamp of last received packet
+def _handle_msg(msg):
+    try:
+        msg_type = msg.get('type', '')
+        params   = msg.get('params', {})
+        if not isinstance(params, dict):
+            params = {}
+        ts = int(time.time())
+
+        if msg_type == 'RIG.FREQ':
+            dial = params.get('DIAL')
+            with _lock:
+                _js8_status['dial_freq'] = dial
+                _js8_status['band']      = _freq_to_band(dial)
+            _broadcast('status', dict(_js8_status))
+
+        elif msg_type == 'RX.CALL_ACTIVITY':
+            ts_now = int(time.time())
+            with _lock:
+                for callsign, info in params.items():
+                    if callsign.startswith('_'):
+                        continue
+                    snr  = info.get('SNR', 0)
+                    grid = info.get('GRID', '')
+                    _stations[callsign] = {
+                        'last_heard': ts_now,
+                        'snr':  snr,
+                        'freq': None,
+                        'grid': grid,
+                    }
+            _broadcast('stations', {k: dict(v) for k, v in _stations.items()})
+
+        elif msg_type in ('RX.ACTIVITY', 'RX.DIRECTED'):
+            # text may be in params['TEXT'] or in the top-level 'value' string
+            value_str = msg.get('value', '')
+            text      = params.get('TEXT', '') or (value_str if isinstance(value_str, str) else '')
+            snr       = params.get('SNR', 0)
+            freq      = params.get('OFFSET', params.get('FREQ', 0))
+            dial      = params.get('DIAL')
+            from_call = params.get('FROM', '')
+            to_call   = params.get('TO', '')
+
+            if not from_call:
+                from_call, to_call, text = _parse_js8(text)
+
+            # Drop empty-from RX.ACTIVITY — these are fragment decodes with no
+            # identified callsign (garbled noise, "……" end markers, etc.)
+            if msg_type == 'RX.ACTIVITY' and not from_call:
+                if dial:
+                    with _lock:
+                        _js8_status['dial_freq'] = dial
+                        _js8_status['band']      = _freq_to_band(dial)
+                    _broadcast('status', dict(_js8_status))
+                return
+
+            out = {
+                'ts':       ts,
+                'type':     msg_type,
+                'from':     from_call,
+                'to':       to_call,
+                'text':     text,
+                'raw':      params.get('TEXT', ''),
+                'snr':      snr,
+                'freq':     freq,
+                'grid':     params.get('GRID', ''),
+                'directed': msg_type == 'RX.DIRECTED',
+            }
+            with _lock:
+                _messages.append(out)
+                if len(_messages) > MAX_MESSAGES:
+                    del _messages[:-MAX_MESSAGES]
+                if from_call:
+                    _stations[from_call] = {
+                        'last_heard': ts,
+                        'snr':  snr,
+                        'freq': freq,
+                        'grid': params.get('GRID', ''),
+                    }
+            _broadcast('message', out)
+
+            if dial:
+                with _lock:
+                    _js8_status['dial_freq'] = dial
+                    _js8_status['band']      = _freq_to_band(dial)
+                _broadcast('status', dict(_js8_status))
+
+    except Exception:
+        pass
+
+# ── JS8Call command sender ───────────────────────────────────────────────────
+
+def _send_cmd(cmd: dict):
+    """Open a short-lived TCP connection and send one JSON command to JS8Call."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(3)
+        s.connect((JS8CALL_HOST, JS8CALL_PORT))
+        s.sendall((json.dumps(cmd) + '\n').encode())
+        data = s.recv(4096)
+        s.close()
+        if data:
+            try:
+                _handle_msg(json.loads(data.split(b'\n')[0]))
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+# ── TCP listener ─────────────────────────────────────────────────────────────
 
 def _listener():
-    global _last_rx
     while True:
         sock = None
         try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            sock.settimeout(10)
-            sock.bind(('0.0.0.0', JS8CALL_UDP_PORT))
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(15)
+            sock.connect((JS8CALL_HOST, JS8CALL_PORT))
 
+            with _lock:
+                _js8_status['connected'] = True
+            _broadcast('status', dict(_js8_status))
+            _send_cmd({'type': 'RIG.GET_FREQ', 'value': '', 'params': {}})
+
+            buf = b''
+            last_poll = 0
             while True:
                 try:
-                    data, _ = sock.recvfrom(65536)
+                    chunk = sock.recv(4096)
                 except socket.timeout:
-                    # Mark disconnected if nothing heard for 15s
-                    if _last_rx and time.time() - _last_rx > 15:
-                        with _lock:
-                            if _js8_status['connected']:
-                                _js8_status['connected'] = False
-                        _broadcast('status', dict(_js8_status))
-                    continue
+                    chunk = b''
 
-                _last_rx = time.time()
-                pkt = _parse_udp(data)
-                if not pkt:
-                    continue
+                if chunk:
+                    buf += chunk
+                    while b'\n' in buf:
+                        line, buf = buf.split(b'\n', 1)
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            _handle_msg(json.loads(line))
+                        except json.JSONDecodeError:
+                            pass
 
-                was_connected = _js8_status['connected']
-                if not was_connected:
-                    with _lock:
-                        _js8_status['connected'] = True
-                    _broadcast('status', dict(_js8_status))
+                # poll every 15s
+                if time.time() - last_poll > 15:
+                    _send_cmd({'type': 'RIG.GET_FREQ', 'value': '', 'params': {}})
+                    _send_cmd({'type': 'RX.GET_CALL_ACTIVITY', 'value': '', 'params': {}})
+                    last_poll = time.time()
 
-                ts = int(time.time())
-
-                if pkt['raw'] == 'decode' and not pkt.get('off_air'):
-                    from_call, to_call, text = _parse_js8(pkt['message'])
-                    msg = {
-                        'ts':      ts,
-                        'type':    'RX.DIRECTED' if (to_call and not to_call.startswith('@')) else 'RX.ACTIVITY',
-                        'from':    from_call,
-                        'to':      to_call,
-                        'text':    text,
-                        'raw':     pkt['message'],
-                        'snr':     pkt['snr'],
-                        'freq':    pkt.get('delta_f'),
-                        'grid':    '',
-                        'directed': bool(to_call and not to_call.startswith('@')),
-                    }
-                    with _lock:
-                        _messages.append(msg)
-                        if len(_messages) > MAX_MESSAGES:
-                            del _messages[:-MAX_MESSAGES]
-                        if from_call:
-                            _stations[from_call] = {
-                                'last_heard': ts,
-                                'snr':  pkt['snr'],
-                                'freq': pkt.get('delta_f'),
-                                'grid': '',
-                            }
-                    _broadcast('message', msg)
-
-                elif pkt['raw'] == 'status':
-                    dial = pkt.get('dial_freq')
-                    with _lock:
-                        _js8_status['dial_freq'] = dial
-                        _js8_status['band'] = _freq_to_band(dial)
-                        _js8_status['mode'] = pkt.get('mode')
-                    _broadcast('status', dict(_js8_status))
-
-        except Exception:
+        except (ConnectionRefusedError, OSError):
             pass
         finally:
             if sock:
                 try: sock.close()
                 except Exception: pass
+
         with _lock:
             _js8_status['connected'] = False
         _broadcast('status', dict(_js8_status))
@@ -270,6 +287,15 @@ def api_clear():
         _messages.clear()
         _stations.clear()
     _broadcast('clear', {})
+    return jsonify({'ok': True})
+
+@app.route('/api/tune', methods=['POST'])
+def api_tune():
+    data = request.get_json(silent=True) or {}
+    freq = data.get('freq')
+    if not freq:
+        return jsonify({'ok': False, 'error': 'missing freq'}), 400
+    _send_cmd({'type': 'RIG.SET_FREQ', 'value': '', 'params': {'DIAL': int(freq), 'FREQ': int(freq)}})
     return jsonify({'ok': True})
 
 @app.route('/api/bands')

@@ -1,7 +1,7 @@
 type:: project
 status:: active
 tags:: #js8call #ghostnet #HF #cyberdeck #flask
-updated:: 2026-06-01
+updated:: 2026-06-03
 
 # JS8-app
 
@@ -12,7 +12,7 @@ updated:: 2026-06-01
 
 | **Label** | Value |
 |-----------|-------|
-| Status | Deployed on CD — pending audio routing (SDR++ → PulseAudio loopback → JS8Call) |
+| Status | Active — receiving live JS8 traffic, feed filter working |
 | Port | 5500 |
 | Host | Cyberdeck (Rock 5B, 100.97.104.107) |
 | JS8Call API | localhost:2237 (TCP, JSON events) |
@@ -63,11 +63,21 @@ systemctl --user start js8-app.service
 
 ## Pending
 
-- Wire SDR++ → PulseAudio loopback → JS8Call audio input
-- Launch JS8Call on CD with DISPLAY=:0 and configure audio I/O
-- Test: connect to port 2237, verify message feed populates in js8-app
+- Test 40m (7.078 MHz) evening/night when band opens — current decodes are 20m
+- Consider persisting messages to SQLite for post-session review
 
-## JS8Call compile notes (CD / aarch64)
+## Audio Routing (current working setup)
+
+**Signal flow:** RTL-SDR → SDR++ → PulseAudio JS8Call_Loopback sink → JS8Call_Loopback.monitor → JS8Call → TCP :2237 → js8-app
+
+**What's persistent:**
+- `snd-aloop` in `/etc/modules` — ALSA loopback loads at boot
+- `sdrpp-launch.sh` — creates JS8Call_Loopback PulseAudio null sink if missing, starts SDR++, waits for its audio stream, auto-redirects it to the loopback
+- JS8Call audio input: `JS8Call_Loopback.monitor`
+
+**JS8Call is now installed via apt** (`sudo apt install js8call`, v2.2.0), at `/usr/bin/js8call`. Old compiled WSJT-X binary at `/usr/local/bin/wsjtx` removed.
+
+## JS8Call compile notes (CD / aarch64 — SUPERSEDED, now using apt)
 
 ```bash
 sudo apt install -y qt5-default qtmultimedia5-dev libqt5multimedia5-plugins \
@@ -93,7 +103,9 @@ js8call &
 
 ## Changelog
 
-- **2026-06-01** — JS8Call compiled from source on CD (aarch64, gfortran 13 patches: fallow-argument-mismatch, fallow-invalid-boz, iand kind fixes, hamlib typedef conflict). Installed at `/usr/local/bin/wsjtx` + symlink `js8call`. js8-app venv + service deployed. Pending: audio routing.
+- **2026-06-03** — Feed noise filter: `RX.ACTIVITY` events with no decoded callsign are now dropped before storage and SSE broadcast (were ~90% of feed volume, all garbled fragments). Feed now shows only messages where a callsign was identified. Added `DIR`/`ACT` type tag on each feed row. `stripCallPrefix()` in frontend removes redundant `CALLSIGN: ` prefix from text column (JS8Call repeats it, already shown in From column).
+- **2026-06-02** — Audio routing fixed. JS8Call reinstalled via apt (v2.2.0, `/usr/bin/js8call`). Old compiled WSJT-X binary removed. snd-aloop added to /etc/modules. sdrpp-launch.sh now auto-creates PulseAudio loopback sink and redirects SDR++ audio to it on start. JS8Call input: JS8Call_Loopback.monitor. Waterfall confirmed live, awaiting real traffic decode.
+- **2026-06-01** — JS8Call compiled from source on CD (aarch64). Installed at `/usr/local/bin/wsjtx` + symlink `js8call`. js8-app venv + service deployed. Pending: audio routing.
 - **2026-06-01** — Initial build. Flask SSE backend connecting to JS8Call TCP API. Feed tab (live messages, band tuning, directed filter), Stations tab, Info tab (stats, frequency reference, GhostNet notes, propagation guide). Dark/amber style matching app-stack. Launcher tile added.
 
 ---
@@ -112,10 +124,10 @@ js8call &
 Port 2237. JSON objects, one per line, terminated by `\n`.
 
 Key event types received:
-- `RX.ACTIVITY` — all decoded activity (CQ, relay, heartbeats, etc.)
-- `RX.DIRECTED` — messages directed to a specific callsign or @ALLCALL/@CQCQCQ
-- `RX.SPOT` — spot packets
-- `STATION.STATUS` — periodic station/rig status (dial freq, speed, grid)
+- `RX.ACTIVITY` — raw fragment decodes. Only stored if a callsign was identified (`from` not empty); empty-from fragments are dropped as noise.
+- `RX.DIRECTED` — fully decoded directed message with from/to/text. Always stored.
+- `RX.CALL_ACTIVITY` — periodic list of heard callsigns; populates Stations tab.
+- `RIG.FREQ` — dial frequency update.
 
 Outgoing command to change frequency:
 ```json
