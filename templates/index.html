@@ -506,11 +506,20 @@ function clearAll() {
     });
 }
 
+function showServiceSplash(mode) {
+  const el = document.getElementById('service-splash');
+  if (!el) return;
+  el.dataset.mode = mode || 'restart';
+  el.removeAttribute('hidden');
+}
+
 function restartApp() {
+  showServiceSplash('restart');
   fetch('/api/system/restart', { method: 'POST' }).catch(() => {});
 }
 
 function shutdownApp() {
+  showServiceSplash('shutdown');
   fetch('/api/system/stop', { method: 'POST' }).catch(() => {});
 }
 
@@ -578,6 +587,34 @@ function escHtml(s) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
+<div id="service-splash" class="service-splash" hidden data-mode="restart">
+  <div class="ss-panel">
+    <div class="ss-wave">
+      <div class="ss-wave-line"></div>
+      <div class="ss-wave-dot"></div>
+      <div class="ss-wave-dot"></div>
+      <div class="ss-wave-dot"></div>
+      <div class="ss-wave-dot"></div>
+      <div class="ss-wave-dot"></div>
+      <div class="ss-wave-dot"></div>
+      <div class="ss-wave-dot"></div>
+    </div>
+    <div class="ss-wordmark">JS8</div>
+    <div class="ss-tagline">Digital HF Monitor</div>
+    <div class="ss-status-wrap"><div class="ss-status">
+      <span class="ss-txt-shutdown">OFFLINE</span>
+      <span class="ss-txt-restart">RESTARTING</span>
+    </div></div>
+    <div class="ss-anim"><div class="ss-dots">
+      <div class="ss-dot"></div><div class="ss-dot"></div>
+      <div class="ss-dot"></div><div class="ss-dot"></div>
+    </div></div>
+    <div class="ss-hint">
+      <div class="ss-hint-label">To restart</div>
+      <code class="ss-hint-cmd" onclick="navigator.clipboard.writeText(this.textContent)" title="Click to copy">systemctl --user restart js8-app</code>
+    </div>
+  </div>
+</div>
 </script>
 </body>
 </html>

@@ -465,3 +465,40 @@ select:focus { border-color: var(--accent); }
     text-align: center;
     line-height: 16px;
 }
+
+/* ── Service splash ──────────────────────────────────────────────── */
+@keyframes ss-fadein{from{opacity:0}to{opacity:1}}
+@keyframes ss-dot-pulse{0%,100%{transform:scale(.5);opacity:.2}50%{transform:scale(1);opacity:1}}
+@keyframes ss-wave-osc{0%,100%{transform:translateY(0);opacity:0.25}50%{transform:translateY(-16px);opacity:1}}
+.service-splash{position:fixed;inset:0;z-index:10000;background:var(--bg);background-image:repeating-linear-gradient(0deg,transparent 0,transparent 3px,rgba(0,0,0,.05) 3px,rgba(0,0,0,.05) 4px);display:grid;place-items:center;animation:ss-fadein .35s ease}
+.service-splash[hidden]{display:none!important}
+.ss-panel{display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 24px}
+.ss-wordmark{font-size:1.5rem;font-weight:700;letter-spacing:.12em;color:var(--accent);line-height:1;margin-bottom:6px}
+.ss-tagline{font-size:.7rem;color:var(--text-dim);letter-spacing:.1em;text-transform:uppercase;margin-bottom:28px}
+.ss-status-wrap{margin-bottom:18px}
+.ss-status{font-size:.68rem;letter-spacing:.18em;text-transform:uppercase;color:var(--text-dim)}
+.ss-anim{margin-bottom:20px}
+.ss-dots{display:flex;gap:8px}
+.ss-dot{width:6px;height:6px;border-radius:50%;animation:ss-dot-pulse 1.2s ease-in-out infinite}
+.ss-dot:nth-child(2){animation-delay:.22s}.ss-dot:nth-child(3){animation-delay:.44s}.ss-dot:nth-child(4){animation-delay:.66s}
+.service-splash[data-mode="shutdown"] .ss-dot{background:var(--red)}
+.service-splash[data-mode="restart"]  .ss-dot{background:var(--accent)}
+.service-splash[data-mode="shutdown"] .ss-txt-restart{display:none}
+.service-splash[data-mode="restart"]  .ss-txt-shutdown{display:none}
+.service-splash[data-mode="restart"] .ss-hint{visibility:hidden}
+.ss-hint{text-align:center}
+.ss-hint-label{font-size:.65rem;color:var(--text-dim);letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px}
+.ss-hint-cmd{display:inline-block;font-size:.72rem;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);padding:5px 12px;border-radius:6px;cursor:pointer;user-select:all;color:var(--accent);font-family:monospace;letter-spacing:.03em}
+/* JS8: digital waveform sampling */
+.ss-wave{position:relative;width:70px;height:36px;margin-bottom:22px}
+.ss-wave-dot{position:absolute;width:5px;height:5px;background:var(--accent);border-radius:50%;bottom:12px;animation:ss-wave-osc 1.4s ease-in-out infinite}
+.ss-wave-dot:nth-child(1){left:1px; animation-delay:0s}
+.ss-wave-dot:nth-child(2){left:11px;animation-delay:.2s}
+.ss-wave-dot:nth-child(3){left:21px;animation-delay:.4s}
+.ss-wave-dot:nth-child(4){left:31px;animation-delay:.6s}
+.ss-wave-dot:nth-child(5){left:41px;animation-delay:.8s}
+.ss-wave-dot:nth-child(6){left:51px;animation-delay:1.0s}
+.ss-wave-dot:nth-child(7){left:61px;animation-delay:1.2s}
+.ss-wave-line{position:absolute;bottom:14px;left:0;right:0;height:1px;background:rgba(232,176,79,0.15)}
+@media(prefers-reduced-motion:reduce){.ss-dot,.ss-wave-dot{animation:none}}
+.service-splash[data-mode="shutdown"] .ss-anim{display:none}
