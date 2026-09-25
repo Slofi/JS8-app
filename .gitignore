@@ -4,3 +4,5 @@ __pycache__/
 *.log
 .env
 js8-app.md
+# Project overview card (Syncthing-delivered) - keep on disk, never commit, never delete
+js8-app-overview.md
